@@ -75,6 +75,10 @@
 (declare-function org-capture-get "org-capture")
 (declare-function pdf-cache-number-of-pages "pdf-cache")
 (declare-function vc-git--run-command-string "vc-git")
+(defvar Info-breadcrumbs-depth)
+(defvar Info-current-file)
+(defvar Info-current-node)
+(defvar Info-use-header-line)
 (defvar deft-all-files)
 (defvar deft-current-files)
 (defvar deft-filter-regexp)
@@ -545,12 +549,14 @@ This is if no match could be found in `lambda-lines-mode-formats'"
   "Modeline face for inactive line."
   :group 'lambda-line-inactive)
 
+;; TODO: apply attribute :invisible when available:
 (defface lambda-line-hspace-active
-  '((t (:invisible t :family "Monospace" :inherit (lambda-line))))
+  '((t (:family "Monospace" :inherit (lambda-line))))
   "Face for vertical spacer in active line.")
 
+;; TODO: apply attribute :invisible when available:
 (defface lambda-line-hspace-inactive
-  '((t (:invisible t :family "Monospace" :inherit (lambda-line-inactive))))
+  '((t (:family "Monospace" :inherit (lambda-line-inactive))))
   "Face for vertical spacer in inactive line.")
 
 (defface lambda-line-active-name
@@ -1009,7 +1015,7 @@ Otherwise show '-'."
 
 ;;;;; Git Parse Repo Status
 ;; See https://kitchingroup.cheme.cmu.edu/blog/2014/09/19/A-git-status-Emacs-modeline/
-(defun lambda-line-git-parse-status ()
+(defun lambda-line--git-parse-status ()
   "Display the status of the repo."
   (interactive)
   (let ((U 0)   ; untracked files
@@ -1333,7 +1339,7 @@ STATUS, NAME, PRIMARY, and SECONDARY are always displayed. TERTIARY is displayed
                             'lambda-line-active
                           'lambda-line-inactive))
 
-         (explicit-face-prefix-active (plist-get config :face-prefix-active))
+         (explicit-face-prefix-active   (plist-get config :face-prefix-active))
          (explicit-face-prefix-inactive (plist-get config :face-prefix-inactive))
 
          (face-prefix (if (not prefix) face-modeline
@@ -2151,16 +2157,22 @@ MODE-FORMAT is the mode format pair."
 ;;;; Magit
 ;; ---------------------------------------------------------------------
 ;; Add functions to parse repo every N seconds
-(defvar lambda-line-git-parse-last-update (float-time) "Last time we updated")
-(defvar lambda-line-git-parse-update-interval 15 "Minimum time between update in seconds")
-(defvar lambda-line-git-parse "" "Last value of the parse")
+(defvar-local lambda-line--git-parse-last-update (float-time) "Last time we updated")
+(defvar-local lambda-line--git-parse-update-interval 15 "Minimum time between update in seconds")
+(defvar-local lambda-line--git-parse "" "Last value of the parse")
+
+(defun lambda-line--git-parse-expired-p ()
+  "Return t if cache has expired."
+  (or (null lambda-line--git-parse-last-update)
+      (> (float-time (time-since lambda-line--git-parse-last-update))
+         lambda-line--git-parse-update-interval)))
 
 (defun lambda-line-magit-status (git-status)
   (if (string-match "M0|" git-status)
       'read-write
     'modified))
 
-(defun lambda-line-magit-mode (mode-format)
+(defun lambda-line-magit-mode-format (mode-format)
   (let* (;;(buffer-name (format-mode-line
          ;;              (if buffer-file-name
          ;;                  (file-name-nondirectory (buffer-file-name))
@@ -2168,7 +2180,7 @@ MODE-FORMAT is the mode format pair."
          (mode-name   (lambda-line-mode-name))
          (project     (file-name-nondirectory (directory-file-name (or (magit-toplevel) ""))))
          (branch      (or (magit-get-current-branch) ""))
-         (status      (lambda-line-git-parse-status)))
+         (status      (lambda-line--git-parse-status)))
     (lambda-line-compose mode-format
                          (lambda-line-magit-status status)
                          mode-name
@@ -2179,6 +2191,14 @@ MODE-FORMAT is the mode format pair."
                                  lambda-line-display-group-end)
                          status
                          "")))
+
+(defun lambda-line-magit-mode (mode-format)
+  (if (and lambda-line--git-parse
+           (not (lambda-line--git-parse-expired-p)))
+      lambda-line--git-parse
+    (progn
+      (setq lambda-line--git-parse-last-update (float-time))
+      (setq lambda-line--git-parse (lambda-line-magit-mode-format mode-format)))))
 
 
 ;;;; Setup Lambda-line
